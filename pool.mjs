@@ -276,9 +276,9 @@ export class Pool {
       if (split.outputs.length === 0) { if (pays.length !== 1 || pays[0].scriptPubKey !== master.payout) return fail('split', 'an empty split pays the master alone'); }
       else { const V = pays.reduce((a, o) => a + o.value, 0), want = scaleSplit(split.outputs, V); if (pays.length !== want.length || pays.some((o, i) => o.scriptPubKey !== want[i][0] || o.value !== want[i][1])) return fail('split', 'coinbase outputs differ from the split'); }
     }
-    const d = this.pow.hashHeaderV2Detailed(header);
+    const d = this.engine.powOf(header); // the chain's own proof of work: BLAKE2b v2 or SHA256d, from its parameters
     if (!/^[0-9a-f]{64}$/i.test(c.target ?? '')) return fail('pow', 'no target');
-    if (!meets(d.blake2b2, c.target)) return fail('pow', 'hash above the share target');
+    if (!meets(d.pow, c.target)) return fail('pow', 'hash above the share target');
     let weight = 0, assignmentId = null;
     if (c.split !== 'solo') {
       const a = this.assignments.get(c.assignment ?? '');
