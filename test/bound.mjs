@@ -15,9 +15,9 @@ next.from = 102; low.at = now - 90000; // one for the next height; one replaced 
 
 // mine on a coinbase whose commitment covers `bytes`, until the hash is under `target`
 let salt = 0;
-const mine = (bytes, target) => {
+const mine = (bytes, target, height = '65') => {
   const commitment = hash.bytesToHex(hash.taggedHash('datstr/share', hash.hexToBytes(bytes)));
-  const coinbase = { version: 2, inputs: [{ prevout: { txid: ZERO, vout: 0xffffffff }, scriptSig: '016504' + (++salt).toString(16).padStart(8, '0'), sequence: 0xffffffff }], outputs: [{ value: 5e9, scriptPubKey: spk }, { value: 0, scriptPubKey: '6a20' + commitment }], lockTime: 0 };
+  const coinbase = { version: 2, inputs: [{ prevout: { txid: ZERO, vout: 0xffffffff }, scriptSig: `01${height}04` + (++salt).toString(16).padStart(8, '0'), sequence: 0xffffffff }], outputs: [{ value: 5e9, scriptPubKey: spk }, { value: 0, scriptPubKey: '6a20' + commitment }], lockTime: 0 };
   const h = Buffer.from(k.codec.encodeHex('BlockHeader', { version: 0x20000000, prevBlockHash: PREV, merkleRoot: k.codec.txid(coinbase), time: now, bits: 0x1d00ffff, nonce: 0 }), 'hex');
   for (let n = 0; ; n++) { h.writeUInt32LE(n, 76); if (sha(sha(h)).reverse().toString('hex') <= target) return { header: h.toString('hex'), coinbase: k.codec.encodeHex('Transaction', coinbase) }; }
 };
@@ -36,4 +36,8 @@ is('one for a later height is not in force yet', (await send(mine(on(next), next
 is('somebody else\'s is refused', (await send(mine(on(theirs), theirs.target), theirs))[0], 'assignment');
 for (const x of [undefined, 'x', 7, 'AB'.repeat(32)]) is(`assignment ${x} is refused without a crash`, (await send(mine(me + ZERO + ZERO, low.target), low, { assignment: x }))[0], 'assignment');
 is('solo work commits to none, and weighs nothing', await send(mine(me + ZERO + ZERO, low.target), low, { split: 'solo', assignment: undefined }), ['ok', 0]);
+// a share for the block after next waits for the chain to catch up: the same one from many connections at once
+chain.height = 101; chain.headers[101] = chain.headers[100]; await pool.issueSplit(102); chain.height = 100; let caughtUp; chain.sync = () => (caughtUp ??= new Promise((r) => setTimeout(r, 50)).then(() => { chain.height = 101; }));
+const once = mine(on(low), low.target, '66'), many = await Promise.all(Array.from({ length: 8 }, () => send(once, low, { height: 102, split: pool.splits.get(102).event.id })));
+is('one hash sent eight times at once is credited once', many.map((x) => x[0]).sort(), [...Array(7).fill('duplicate'), 'ok']);
 process.exit(bad ? 1 : 0);
