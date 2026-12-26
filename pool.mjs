@@ -109,6 +109,12 @@ export class Pool {
     if (latest) ok.push(latest); if (latest && prev && time <= latest.at + grace) ok.push(prev); if (next) ok.push(next);
     return ok;
   }
+  // a master's descriptor may state `minDifficulty`, the lowest its machines accept (a rented rig often has one).
+  // It is signed by the master, and it only moves the assignment, which is fixed before the work: what a share
+  // weighs is still the assignment's difficulty, never a number that came with the share (8.2)
+  minimumOf(master) { const d = this.masters.get(master)?.descriptor, m = Number(d && this.nostr.content(d)?.minDifficulty); return m > 0 && Number.isFinite(m) ? m : 0; }
+  // never above what a block takes, never below the pool's floor, and at the master's minimum in between
+  bound(master, d) { const p = this.params; return Math.max(p.minDifficulty, Math.min(p.maxDifficulty ?? 1e8, this.networkDifficulty() || Infinity, Math.max(d, this.minimumOf(master)))); }
   issueAssignment(master, difficulty, why) {
     const target = targetOf(difficulty), from = Math.max(0, this.chain.height + 1);
     const ev = this.nostr.sign(this.key, { kind: KIND.assignment, tags: [['p', master], ['chain', this.chainId]], content: { chain: this.chainId, master, target, difficulty: difficultyOf(target), from } });
@@ -170,7 +176,7 @@ export class Pool {
       // asymmetric caps: climb fast enough to protect credit, descend slowly so one quiet
       // sample cannot collapse a miner. Silence and runaway set d directly and bound themselves.
       if (n > 0) d = Math.min(d0 * 16, Math.max(d0 / 4, d));
-      d = Math.max(p.minDifficulty, Math.min(maxD, this.networkDifficulty() || Infinity, Number(d.toPrecision(3)))); // never above what a block takes, never below the pool's floor
+      d = this.bound(master, Number(d.toPrecision(3)));
       if (d / d0 > 1.05 || d / d0 < 0.95) await this.issueAssignment(master, d, `${n} shares in ${since} s`); // the deadband was applied above; this only stops a clamp-induced no-op
     }
   }
@@ -237,7 +243,9 @@ export class Pool {
       worker = rec.worker;
     }
     conn.identities.add(d.pubkey);
-    const a = this.currentAssignment(d.pubkey) ?? this.issueAssignment(d.pubkey, this.params.startDifficulty, 'first assignment');
+    let a = this.currentAssignment(d.pubkey) ?? this.issueAssignment(d.pubkey, Math.max(this.params.startDifficulty, this.bound(d.pubkey, 0)), 'first assignment');
+    const least = this.bound(d.pubkey, 0); // a minimum stated since the current assignment applies at once
+    if (difficultyOf(a.target) < least * 0.9999) a = this.issueAssignment(d.pubkey, least, 'below the minimum');
     return { master: d.pubkey, worker, assignment: a.event };
   }
 
