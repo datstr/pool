@@ -16,6 +16,10 @@ node serve.mjs --node http://127.0.0.1:3337 --network btc:testnet4-blake2b --por
   --window-multiple 0 --window-min-weight 200 --min-difficulty 0.001 --start-difficulty 0.01
 ```
 
+`--window-max-age <seconds>` sets `windowMaxAge` (spec 9.1): a share older than that is never in
+the window. The default, 0, is no limit, and then a pool that stood still pays the shares from
+before the pause until new work outweighs them.
+
 Gateways connect to `ws://host:3401/ws`. Documents are the ones section 11 lists, at the
 same paths as the first coordinator, so `audit/replay.mjs` and the audit page from
 `datstr/spec` replay this one unchanged. `/` is a status page.

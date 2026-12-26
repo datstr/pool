@@ -2,6 +2,7 @@
 // Standalone coordinator: HTTP documents and the gateway WebSocket at /ws, chain from a blaketestnode.
 //   node serve.mjs --node http://127.0.0.1:3337 --network btc:testnet4-blake2b [--port 3401] [--data ~/.datstr/pool]
 //                  [--key-file ~/.datstr/pool-<network>.key] [--window-multiple 2] [--window-min-weight 0]
+//                  [--window-max-age <seconds>, 0 = no limit]
 //                  [--min-difficulty 1] [--start-difficulty 1] [--fee-bps 0] [--fee-script hex] [--public http://host/path/]
 import http from 'node:http';
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -37,7 +38,7 @@ const key = readFileSync(keyFile, 'utf8').trim();
 
 const chain = await new NodeChain(engine.k, NODE, { log }).start();
 const pool = new Pool({ engine, chain, key, store, log, endpoints: { ws: PUBLIC.replace(/^http/, 'ws') + 'ws', http: PUBLIC },
-  params: { windowMultiple: num(args['window-multiple']), windowMinWeight: num(args['window-min-weight']), minDifficulty: num(args['min-difficulty']), startDifficulty: num(args['start-difficulty']), feeBps: num(args['fee-bps']), feeScript: args['fee-script'] } });
+  params: { windowMultiple: num(args['window-multiple']), windowMinWeight: num(args['window-min-weight']), windowMaxAge: num(args['window-max-age']), minDifficulty: num(args['min-difficulty']), startDifficulty: num(args['start-difficulty']), feeBps: num(args['fee-bps']), feeScript: args['fee-script'] } });
 await pool.start();
 
 const { attachWsServer } = await import(`${BASE}/codec/ws.js`);
