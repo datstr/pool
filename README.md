@@ -8,6 +8,8 @@ share's header is a valid block by the engine's own header rules. Templates neve
 coordinator in datstr, and a block a share carries was already submitted by the gateway that
 found it, so nothing here talks RPC.
 
+To run a whole pool, with the node and the gateway rigs connect to, follow [INSTALL.md](INSTALL.md).
+
 It is the second implementation of the spec, kept apart from `datstr/spec`'s coordinator on
 purpose: where the two disagree, the spec text is what gets fixed.
 
