@@ -292,7 +292,9 @@ export class Pool {
     return branches.reduce((h, b) => rev(bytesToHex(dsha256(new Uint8Array([...hexToBytes(rev(h)), ...hexToBytes(rev(b))])))), cbTxid);
   }
   async share(conn, ev) {
-    const r = await this.verify(ev);
+    let r = await this.verify(ev);
+    // verifying may wait for the node: of the same hash sent over many connections at once, one is credited
+    if (r.ok) { if (this.seen.has(r.hash)) r = { ok: false, code: 'duplicate' }; else this.seen.add(r.hash); }
     if (!r.ok) {
       this.stats.rejected++; this.stats.byCode[r.code] = (this.stats.byCode[r.code] ?? 0) + 1;
       this.log(`share ${ev?.id?.slice(0, 12)}… refused: ${r.code}${r.detail ? ' (' + r.detail + ')' : ''}`);
@@ -301,14 +303,14 @@ export class Pool {
     this.store.write(`shares/${ev.id}.json`, JSON.stringify(ev));
     if (r.splitId === 'solo') { // a receipt (8.2): verified, kept, weight 0, never windowed
       const rec = { id: ev.id, master: r.master, worker: r.worker, height: r.height, hash: r.hash, at: now() };
-      this.seen.add(r.hash); this.receipts++; this.stats.receipts++; this.store.append('receipts.jsonl', JSON.stringify(rec)); this.recentReceipts.push({ master: r.master, at: rec.at }); if (this.recentReceipts.length > 5000) this.recentReceipts.splice(0, 1000);
+      this.receipts++; this.stats.receipts++; this.store.append('receipts.jsonl', JSON.stringify(rec)); this.recentReceipts.push({ master: r.master, at: rec.at }); if (this.recentReceipts.length > 5000) this.recentReceipts.splice(0, 1000);
       conn.send({ type: 'ack', event: this.nostr.sign(this.key, { kind: KIND.ack, tags: [['e', ev.id]], content: { share: ev.id, result: 'ok', weight: 0, seq: null, receipt: true } }) });
       this.log(`receipt ${r.hash.slice(0, 16)}… h${r.height} master ${r.master.slice(0, 12)}… (solo)${r.isBlock ? ' BLOCK' : ''}`);
       if (r.isBlock) await this.block(ev, r);
       return;
     }
     const rec = { seq: this.shares.length + 1, id: ev.id, master: r.master, worker: r.worker, weight: r.weight, height: r.height, hash: r.hash, split: r.splitId, assignment: r.assignment, at: now() };
-    this.shares.push(rec); this.seen.add(r.hash); this.stats.shares++; this.store.append('shares.jsonl', JSON.stringify(rec));
+    this.shares.push(rec); this.stats.shares++; this.store.append('shares.jsonl', JSON.stringify(rec));
     conn.send({ type: 'ack', event: this.nostr.sign(this.key, { kind: KIND.ack, tags: [['e', ev.id]], content: { share: ev.id, result: 'ok', weight: r.weight, seq: rec.seq } }) });
     this.log(`share #${rec.seq} ${r.hash.slice(0, 16)}… h${r.height} master ${r.master.slice(0, 12)}… weight ${r.weight}${r.isBlock ? ' BLOCK' : ''}`);
     if (r.isBlock) await this.block(ev, r);
