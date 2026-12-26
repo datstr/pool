@@ -22,6 +22,9 @@ await vardiff(rig, 0); is('nor for a silent one', at(rig), 500000);
 await vardiff(rig, 72); is('vardiff still goes above it', at(rig) > 500000, true);
 pool.register(c, { descriptor: desc(plain, { minDifficulty: 300000 }) }); is('a minimum stated later applies at once', at(plain), 300000);
 pool.register(c, { descriptor: desc(plain) }); await vardiff(plain, 1); is('and is gone once a newer descriptor drops it', at(plain) < 300000, true);
+const late = s.randomKey(), real = chain.headers[9]; chain.headers[9] = { bits: 0x1d00ffff }; // the tip is a minimum-difficulty block
+pool.register(c, { descriptor: desc(late, { minDifficulty: 500000 }) }); const low = at(late); chain.headers[9] = real; await vardiff(late, 20);
+is('registered while blocks were easy: raised to it once they are not, whatever the rate', [low < 500000, at(late)], [true, 500000]);
 pool.register(c, { descriptor: desc(big, { minDifficulty: 5e9 }) }); is('never above what a block takes', at(big), Math.round(pool.networkDifficulty()));
 for (const m of [-1, 'x', null, 0]) { const k = s.randomKey(); pool.register(c, { descriptor: desc(k, { minDifficulty: m }) }); is(`a minimum of ${m} is ignored`, at(k), 16384); }
 const forged = { ...desc(rig), content: JSON.stringify({ payout: '0014' + '11'.repeat(20), minDifficulty: 1e6 }) };
