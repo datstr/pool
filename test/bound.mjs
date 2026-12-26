@@ -40,4 +40,5 @@ is('solo work commits to none, and weighs nothing', await send(mine(me + ZERO + 
 chain.height = 101; chain.headers[101] = chain.headers[100]; await pool.issueSplit(102); chain.height = 100; let caughtUp; chain.sync = () => (caughtUp ??= new Promise((r) => setTimeout(r, 50)).then(() => { chain.height = 101; }));
 const once = mine(on(low), low.target, '66'), many = await Promise.all(Array.from({ length: 8 }, () => send(once, low, { height: 102, split: pool.splits.get(102).event.id })));
 is('one hash sent eight times at once is credited once', many.map((x) => x[0]).sort(), [...Array(7).fill('duplicate'), 'ok']);
+is('a payout that is not whole bytes cannot register', ['abcde', '00', 'ab'.repeat(101)].map((p) => !!pool.register(c, { descriptor: s.sign(s.randomKey(), { kind: KIND.miner, tags: [], content: { payout: { [pool.chainId]: p } } }) })?.error), [true, true, true]);
 process.exit(bad ? 1 : 0);
