@@ -2,7 +2,7 @@
 // Standalone coordinator: HTTP documents and the gateway WebSocket at /ws, chain from a blaketestnode
 // (--node) or from a Bitcoin Core/Knots node over JSON-RPC (--rpc-conf its bitcoin.conf).
 //   node serve.mjs --node http://127.0.0.1:3337 --network btc:testnet4-blake2b [--port 3401] [--data ~/.datstr/pool]
-//   node serve.mjs --rpc-conf ~/testnet5/bitcoin.conf --network btc:testnet5 [--genesis <hash>] [--pow-limit <hex>] [--poll 2]
+//   node serve.mjs --rpc-conf ~/testnet5/bitcoin.conf --network btc:testnet5 [--poll 2]
 //                  [--key-file ~/.datstr/pool-<network>.key] [--window-multiple 2] [--window-min-weight 0]
 //                  [--window-max-age <seconds>, 0 = no limit]
 //                  [--min-difficulty 1] [--start-difficulty 1] [--fee-bps 0] [--fee-script hex] [--public http://host/path/]
@@ -32,7 +32,7 @@ const store = {
   append: (n, line) => appendFileSync(`${DATA}/${n}`, line + '\n'),
   write: (n, text) => { const p = `${DATA}/${n}`; mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); },
 };
-const engine = await loadEngine(NETWORK, { genesis: args.genesis ?? null, powLimit: args['pow-limit'] ?? null });
+const engine = await loadEngine(NETWORK);
 const signer = makeSigner(engine);
 const keyFile = home(args['key-file'] ?? `~/.datstr/pool-${NETWORK.replace(/[^a-z0-9]/gi, '-')}.key`);
 if (!existsSync(keyFile)) { mkdirSync(dirname(keyFile), { recursive: true }); writeFileSync(keyFile, signer.randomKey() + '\n', { mode: 0o600 }); log(`new coordinator key written to ${keyFile}`); }

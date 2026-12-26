@@ -16,6 +16,13 @@ node serve.mjs --node http://127.0.0.1:3337 --network btc:testnet4-blake2b --por
   --window-multiple 0 --window-min-weight 200 --min-difficulty 0.001 --start-difficulty 0.01
 ```
 
+For a chain with no blaketestnode, a Bitcoin Core or Knots node answers instead: testnet5 (BIP 95) is
+
+```
+node serve.mjs --rpc-conf ~/testnet5/bitcoin.conf --network btc:testnet5 --port 3411 \
+  --min-difficulty 1024 --start-difficulty 16384 --window-max-age 86400
+```
+
 `--window-max-age <seconds>` sets `windowMaxAge` (spec 9.1): a share older than that is never in
 the window. The default, 0, is no limit, and then a pool that stood still pays the shares from
 before the pause until new work outweighs them.
@@ -26,7 +33,7 @@ same paths as the first coordinator, so `audit/replay.mjs` and the audit page fr
 
 - `pool.mjs` the coordinator: sections 4, 8, 8.4, 9, 11, 11.1
 - `lib/split.mjs` the window, the outputs, scaling: section 9, written from the text
-- `lib/chain.mjs` the chain through a blaketestnode
+- `lib/chain.mjs` the chain through a blaketestnode, or a Core/Knots node over RPC
 - `lib/nostr.mjs` signing and verification on the engine's curve
 - `lib/engine.mjs` the bitcoin-kernel engine, local checkout in Node, jsDelivr in a browser
 - `serve.mjs` the standalone server; a JSS plugin comes later
