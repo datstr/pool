@@ -6,7 +6,7 @@ import { makeSigner } from './lib/nostr.mjs';
 
 export const KIND = { share: 23400, ack: 23401, assignment: 23402, split: 23403, pool: 33400, miner: 33401, delegation: 33402 };
 export const DEFAULTS = {
-  feeBps: 0, feeScript: null, windowMultiple: 2, windowMinWeight: 0, windowMaxAge: 0, minDifficulty: 1, startDifficulty: 1, vardiffSeconds: 10, assignmentGrace: 120, maxDifficulty: 1e8,
+  feeBps: 0, feeScript: null, windowMultiple: 2, windowMinWeight: 0, windowMaxAge: 0, minDifficulty: 1, startDifficulty: 1, vardiffSeconds: 10, maxDifficulty: 1e8,
   minPayout: 546, maxOutputs: 512, staleDepth: 3, splitDelayMs: 500,
   maxConnections: 256, maxPerAddress: 16, maxMessageBytes: 4 << 20, maxMessagesPerSecond: 500, helloTimeoutMs: 15_000, requireAuth: false,
 };
@@ -98,17 +98,6 @@ export class Pool {
   // --- assignments (8.4) ---
   addAssignment(rec) { this.assignments.set(rec.id, rec); const l = this.assignmentsByMaster.get(rec.master) ?? []; l.push(rec); l.sort((a, b) => a.from - b.from || a.at - b.at); this.assignmentsByMaster.set(rec.master, l); }
   currentAssignment(master) { return this.assignmentsByMaster.get(master)?.at(-1) ?? null; }
-  // 8.4: the latest issued at or before the share's signing time, the one before it within the
-  // grace, or the first issued after it within the grace (clock skew); never anything later
-  validAssignments(master, height, time) {
-    const grace = this.params.assignmentGrace;
-    const all = (this.assignmentsByMaster.get(master) ?? []).filter((a) => a.from <= height);
-    const before = all.filter((a) => a.at <= time), latest = before.at(-1), prev = before.at(-2);
-    const next = all.find((a) => a.at > time && a.at <= time + grace);
-    const ok = [];
-    if (latest) ok.push(latest); if (latest && prev && time <= latest.at + grace) ok.push(prev); if (next) ok.push(next);
-    return ok;
-  }
   issueAssignment(master, difficulty, why) {
     const target = targetOf(difficulty), from = Math.max(0, this.chain.height + 1);
     const ev = this.nostr.sign(this.key, { kind: KIND.assignment, tags: [['p', master], ['chain', this.chainId]], content: { chain: this.chainId, master, target, difficulty: difficultyOf(target), from } });
@@ -263,7 +252,9 @@ export class Pool {
     const cbTxid = this.k.codec.txid(coinbase);
     if (this.merkleRoot(cbTxid, c.branches ?? []) !== header.merkleRoot) return fail('merkle');
     const last = coinbase.outputs.at(-1);
-    const expected = '6a20' + this.hash.bytesToHex(this.hash.taggedHash('datstr/share', this.hash.hexToBytes(ev.pubkey + '00'.repeat(32))));
+    if (c.split !== 'solo' && !/^[0-9a-f]{64}$/.test(c.assignment ?? '')) return fail('assignment', 'unknown assignment');
+    // worker, DAG parents (none at level 1) and the assignment, so the weight of a share is fixed before its work
+    const expected = '6a20' + this.hash.bytesToHex(this.hash.taggedHash('datstr/share', this.hash.hexToBytes(ev.pubkey + '00'.repeat(32) + (c.split === 'solo' ? '00'.repeat(32) : c.assignment))));
     if (!last || last.value !== 0 || last.scriptPubKey !== expected) return fail('commitment');
     const hasWitness = coinbase.outputs.length >= 2 && coinbase.outputs.at(-2).scriptPubKey.startsWith('6a24aa21a9ed');
     const pays = coinbase.outputs.slice(0, coinbase.outputs.length - 1 - (hasWitness ? 1 : 0));
@@ -284,7 +275,7 @@ export class Pool {
       const a = this.assignments.get(c.assignment ?? '');
       if (!a) return fail('assignment', 'unknown assignment');
       if (a.master !== masterKey) return fail('assignment', 'assignment is for another master');
-      if (!this.validAssignments(masterKey, c.height, ev.created_at).includes(a)) return fail('assignment', 'assignment not valid for this height');
+      if (a.from > c.height) return fail('assignment', 'assignment not valid for this height');
       if (c.target.toLowerCase() !== a.target) return fail('assignment', 'target differs from the assignment');
       weight = difficultyOf(a.target); assignmentId = a.id;
       if (weight < this.params.minDifficulty) return fail('difficulty-floor', `${weight} < ${this.params.minDifficulty}`);
@@ -301,7 +292,9 @@ export class Pool {
     return branches.reduce((h, b) => rev(bytesToHex(dsha256(new Uint8Array([...hexToBytes(rev(h)), ...hexToBytes(rev(b))])))), cbTxid);
   }
   async share(conn, ev) {
-    const r = await this.verify(ev);
+    let r = await this.verify(ev);
+    // verifying may wait for the node: of the same hash sent over many connections at once, one is credited
+    if (r.ok) { if (this.seen.has(r.hash)) r = { ok: false, code: 'duplicate' }; else this.seen.add(r.hash); }
     if (!r.ok) {
       this.stats.rejected++; this.stats.byCode[r.code] = (this.stats.byCode[r.code] ?? 0) + 1;
       this.log(`share ${ev?.id?.slice(0, 12)}… refused: ${r.code}${r.detail ? ' (' + r.detail + ')' : ''}`);
@@ -310,14 +303,14 @@ export class Pool {
     this.store.write(`shares/${ev.id}.json`, JSON.stringify(ev));
     if (r.splitId === 'solo') { // a receipt (8.2): verified, kept, weight 0, never windowed
       const rec = { id: ev.id, master: r.master, worker: r.worker, height: r.height, hash: r.hash, at: now() };
-      this.seen.add(r.hash); this.receipts++; this.stats.receipts++; this.store.append('receipts.jsonl', JSON.stringify(rec)); this.recentReceipts.push({ master: r.master, at: rec.at }); if (this.recentReceipts.length > 5000) this.recentReceipts.splice(0, 1000);
+      this.receipts++; this.stats.receipts++; this.store.append('receipts.jsonl', JSON.stringify(rec)); this.recentReceipts.push({ master: r.master, at: rec.at }); if (this.recentReceipts.length > 5000) this.recentReceipts.splice(0, 1000);
       conn.send({ type: 'ack', event: this.nostr.sign(this.key, { kind: KIND.ack, tags: [['e', ev.id]], content: { share: ev.id, result: 'ok', weight: 0, seq: null, receipt: true } }) });
       this.log(`receipt ${r.hash.slice(0, 16)}… h${r.height} master ${r.master.slice(0, 12)}… (solo)${r.isBlock ? ' BLOCK' : ''}`);
       if (r.isBlock) await this.block(ev, r);
       return;
     }
     const rec = { seq: this.shares.length + 1, id: ev.id, master: r.master, worker: r.worker, weight: r.weight, height: r.height, hash: r.hash, split: r.splitId, assignment: r.assignment, at: now() };
-    this.shares.push(rec); this.seen.add(r.hash); this.stats.shares++; this.store.append('shares.jsonl', JSON.stringify(rec));
+    this.shares.push(rec); this.stats.shares++; this.store.append('shares.jsonl', JSON.stringify(rec));
     conn.send({ type: 'ack', event: this.nostr.sign(this.key, { kind: KIND.ack, tags: [['e', ev.id]], content: { share: ev.id, result: 'ok', weight: r.weight, seq: rec.seq } }) });
     this.log(`share #${rec.seq} ${r.hash.slice(0, 16)}… h${r.height} master ${r.master.slice(0, 12)}… weight ${r.weight}${r.isBlock ? ' BLOCK' : ''}`);
     if (r.isBlock) await this.block(ev, r);
