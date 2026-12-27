@@ -23,6 +23,9 @@ is('a time not past the median: not a block', rule(c.judge(old, I)), [false, 'mt
 for (const tip of [I, I + 1]) { c = await start(tip); is(`a pool started ${tip - I} blocks into the period judges its first block the same`, [rule(c.judge(good, I)), rule(c.judge(easy, I)), rule(c.judge(old, I))], [[true], [false, 'difficulty'], [false, 'mtp']]); }
 is('asking for 12 headers of the period before, not all of it', c.asked, 12 + 2);
 is('and early blocks of a period get their median time too', rule(c.judge(mine(good && blocks[I].hash, blocks[I - 6].header.time, HARD), I + 1)), [false, 'mtp']);
+c = await start(I); is('the last block of the period before is still judged after a start in the new one', rule(c.judge(blocks[I - 1].header, I - 1)), [true]);
+is('with the bits of its own period only', rule(c.judge(mine(blocks[I - 2].hash, time, HARD), I - 1)), [false, 'difficulty']);
+const ahead = (s) => rule(c.judge(mine(atEnd, now + s, HARD), I)); is('a time up to two hours ahead is a block, three is not', [ahead(7100), ahead(10800)], [[true], [false, 'time-future']]);
 c = await start(I, I); is('a node with nothing before the period still starts, and a good block passes', rule(c.judge(good, I)), [true]);
 let err = null; const f = new NodeChain(k, 'http://node'); f.status = async () => ({ height: I, hash: blocks[I].hash }); f.fetchHeader = async () => { throw new Error('timed out'); }; await f.start().catch((e) => (err = e.message)); is('any other failure to read them is an error, not a skipped rule', err, 'timed out');
 process.exit(bad ? 1 : 0);
