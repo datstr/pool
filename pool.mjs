@@ -259,6 +259,8 @@ export class Pool {
     if (header.prevBlockHash !== prev) return fail('stale', 'prev mismatch');
     let coinbase; try { coinbase = this.k.codec.decode('Transaction', c.coinbase); } catch (e) { return fail('coinbase-decode', e.message); }
     if (this.k.blocks.bip34Height(coinbase) !== c.height) return fail('coinbase-height');
+    // BIP 54, on the chains that enforce it: without this the work can never become a block
+    if (c.height >= (this.k.params.consensusCleanupHeight ?? Infinity) && (coinbase.lockTime !== c.height - 1 || coinbase.inputs[0].sequence === 0xffffffff)) return fail('coinbase-locktime', `BIP 54 needs lockTime ${c.height - 1} and a non-final sequence`);
     const cbTxid = this.k.codec.txid(coinbase);
     if (this.merkleRoot(cbTxid, c.branches ?? []) !== header.merkleRoot) return fail('merkle');
     const last = coinbase.outputs.at(-1);

@@ -15,9 +15,9 @@ next.from = 102; low.at = now - 90000; // one for the next height; one replaced 
 
 // mine on a coinbase whose commitment covers `bytes`, until the hash is under `target`
 let salt = 0;
-const mine = (bytes, target, height = '65') => {
+const mine = (bytes, target, height = '65', { sequence = 0xffffffff, lockTime = 0 } = {}) => {
   const commitment = hash.bytesToHex(hash.taggedHash('datstr/share', hash.hexToBytes(bytes)));
-  const coinbase = { version: 2, inputs: [{ prevout: { txid: ZERO, vout: 0xffffffff }, scriptSig: `01${height}04` + (++salt).toString(16).padStart(8, '0'), sequence: 0xffffffff }], outputs: [{ value: 5e9, scriptPubKey: spk }, { value: 0, scriptPubKey: '6a20' + commitment }], lockTime: 0 };
+  const coinbase = { version: 2, inputs: [{ prevout: { txid: ZERO, vout: 0xffffffff }, scriptSig: `01${height}04` + (++salt).toString(16).padStart(8, '0'), sequence }], outputs: [{ value: 5e9, scriptPubKey: spk }, { value: 0, scriptPubKey: '6a20' + commitment }], lockTime };
   const h = Buffer.from(k.codec.encodeHex('BlockHeader', { version: 0x20000000, prevBlockHash: PREV, merkleRoot: k.codec.txid(coinbase), time: now, bits: 0x1d00ffff, nonce: 0 }), 'hex');
   for (let n = 0; ; n++) { h.writeUInt32LE(n, 76); if (sha(sha(h)).reverse().toString('hex') <= target) return { header: h.toString('hex'), coinbase: k.codec.encodeHex('Transaction', coinbase) }; }
 };
@@ -36,6 +36,16 @@ is('one for a later height is not in force yet', (await send(mine(on(next), next
 is('somebody else\'s is refused', (await send(mine(on(theirs), theirs.target), theirs))[0], 'assignment');
 for (const x of [undefined, 'x', 7, 'AB'.repeat(32)]) is(`assignment ${x} is refused without a crash`, (await send(mine(me + ZERO + ZERO, low.target), low, { assignment: x }))[0], 'assignment');
 is('solo work commits to none, and weighs nothing', await send(mine(me + ZERO + ZERO, low.target), low, { split: 'solo', assignment: undefined }), ['ok', 0]);
+// BIP 54, where the chain enforces it: a coinbase that no block may carry earns nothing
+const cb = async (form) => (await send(mine(on(low), low.target, '65', form), low))[0];
+is('no BIP 54 on this chain: any lockTime and sequence', await cb({}), 'ok');
+k.params.consensusCleanupHeight = 101;
+is('BIP 54: lockTime height - 1 and a non-final sequence', await cb({ lockTime: 100, sequence: 0xfffffffe }), 'ok');
+is('BIP 54: another lockTime is refused', await cb({ lockTime: 101, sequence: 0xfffffffe }), 'coinbase-locktime');
+is('BIP 54: a final sequence is refused', await cb({ lockTime: 100 }), 'coinbase-locktime');
+is('BIP 54: solo work too', (await send(mine(me + ZERO + ZERO, low.target), low, { split: 'solo', assignment: undefined }))[0], 'coinbase-locktime');
+k.params.consensusCleanupHeight = 102; is('BIP 54: not before its height', await cb({}), 'ok');
+delete k.params.consensusCleanupHeight;
 // a share for the block after next waits for the chain to catch up: the same one from many connections at once
 chain.height = 101; chain.headers[101] = chain.headers[100]; await pool.issueSplit(102); chain.height = 100; let caughtUp; chain.sync = () => (caughtUp ??= new Promise((r) => setTimeout(r, 50)).then(() => { chain.height = 101; }));
 const once = mine(on(low), low.target, '66'), many = await Promise.all(Array.from({ length: 8 }, () => send(once, low, { height: 102, split: pool.splits.get(102).event.id })));
